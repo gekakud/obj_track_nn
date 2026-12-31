@@ -77,6 +77,7 @@ class FrameBatches:
 
 
 class TrackingJob(QThread):
+    action = "Tracking"
     progress = pyqtSignal(str)
     result = pyqtSignal(object, float)
     failed = pyqtSignal(str)

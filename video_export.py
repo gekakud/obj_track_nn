@@ -6,6 +6,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 
 class ExportJob(QThread):
+    action = "Export"
     progress = pyqtSignal(str)
     failed = pyqtSignal(str)
 

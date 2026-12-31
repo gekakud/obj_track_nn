@@ -13,7 +13,8 @@ from PyQt6.QtWidgets import (
     QMessageBox, QPushButton, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from tracking import MODELS, TrackingJob, preview_image
+from model_download import DownloadJob
+from tracking import CHECKPOINTS, MODELS, TrackingJob, preview_image
 from video_export import ExportJob
 
 
@@ -127,6 +128,9 @@ class TrackingWindow(QMainWindow):
         self.model.addItems(list(MODELS))
         self.model.setToolTip("Choose a SAM 2.1 model for the next tracking run.")
         self.model.currentTextChanged.connect(self.change_model)
+        self.download_button = QPushButton("Download")
+        self.download_button.clicked.connect(self.download_model)
+        self.download_button.setToolTip("Download the selected SAM 2.1 model.")
         self.export_button = QPushButton("Export MP4…")
         self.export_button.clicked.connect(self.export_video)
         self.export_button.setToolTip("Save the full tracking result at original speed with source audio when available.")
@@ -162,6 +166,7 @@ class TrackingWindow(QMainWindow):
         header.addWidget(self.filename, 1)
         header.addWidget(QLabel("SAM 2.1 model"))
         header.addWidget(self.model)
+        header.addWidget(self.download_button)
         header.addWidget(self.export_button)
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Frames to analyze per second"))
@@ -195,6 +200,8 @@ class TrackingWindow(QMainWindow):
         source = not self.show_result.isChecked()
         self.open_button.setEnabled(idle)
         self.model.setEnabled(idle)
+        missing = not (CHECKPOINTS / MODELS[self.model.currentText()][1]).is_file()
+        self.download_button.setEnabled(idle and missing)
         self.export_button.setEnabled(self.results is not None and idle)
         self.speed.setEnabled(self.results is not None and idle)
         self.timeline.setEnabled(self.capture is not None and idle)
@@ -246,6 +253,7 @@ class TrackingWindow(QMainWindow):
 
     def change_model(self, model):
         self.show_result.setChecked(False)
+        self.refresh_controls()
         if self.source_box is not None:
             self.status.setText(f"Click Track object to run {model} on the selected object.")
 
@@ -322,6 +330,10 @@ class TrackingWindow(QMainWindow):
         self.status.setText("Preparing MP4 export…")
         self.start_job(ExportJob(source, destination, self.results, self.source_fps, self))
 
+    def download_model(self):
+        if self.job is None:
+            self.start_job(DownloadJob(self.model.currentText(), self))
+
     def start_job(self, job):
         self.job = job
         job.progress.connect(self.job_progress)
@@ -342,8 +354,7 @@ class TrackingWindow(QMainWindow):
             self.status.setText(message)
 
     def job_failed(self, message):
-        action = "Export" if isinstance(self.job, ExportJob) else "Tracking"
-        self.job_progress(f"{action} failed. {message}")
+        self.job_progress(f"{self.job.action} failed. {message}")
 
     def show_tracking_result(self, frames, elapsed):
         if self.cancel_pending:
@@ -362,9 +373,10 @@ class TrackingWindow(QMainWindow):
             return
         if isinstance(job, ExportJob) and job.saved:
             self.status.setText(f"Saved {job.destination}")
+        elif isinstance(job, DownloadJob) and job.saved:
+            self.status.setText(f"{job.model} model downloaded.")
         elif self.cancel_pending:
-            action = "Export" if isinstance(job, ExportJob) else "Tracking"
-            self.status.setText(f"{action} cancelled.")
+            self.status.setText(f"{job.action} cancelled.")
         self.cancel_pending = False
         self.seek(self.timeline.value())
         self.refresh_controls()
